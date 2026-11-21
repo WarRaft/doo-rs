@@ -1,0 +1,18 @@
+[package]
+name = "doo-rs"
+version = "0.1.0"
+edition = "2024"
+description = "Reader and writer for Warcraft III placed doodads and units (war3map.doo, war3mapUnits.doo)"
+license = "CC0-1.0"
+
+[[bin]]
+name = "doo-rs"
+path = "src/main.rs"
+
+[lib]
+name = "doo_rs"
+path = "src/lib.rs"
+
+[dependencies]
+parser-rs = { path = "../parser-rs" }
+bni-rs = { path = "../bni-rs" }
