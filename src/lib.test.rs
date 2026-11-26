@@ -53,8 +53,8 @@ pub(crate) fn doodads(layout: Layout) -> Doodads {
         subversion: 11,
         layout,
         doodads: vec![
-            Doodad { placement: p, flags: 2, life: 100, item_table: -1, item_sets: vec![], number: 0 },
-            Doodad { placement: Placement { z: f32::from_bits(0x7FC0_0001), ..p }, flags: 0, life: 50, item_table: 3, item_sets: vec![vec![(Rawcode(*b"ratf"), 50), (Rawcode::NONE, 50)], vec![]], number: 1 },
+            Doodad { placement: p, flags: 2, life: 100, item_table: -1, item_sets: vec![], number: 0, reforged: Reforged::default() },
+            Doodad { placement: Placement { z: f32::from_bits(0x7FC0_0001), ..p }, flags: 0, life: 50, item_table: 3, item_sets: vec![vec![(Rawcode(*b"ratf"), 50), (Rawcode::NONE, 50)], vec![]], number: 1, reforged: Reforged::default() },
         ],
         special_version: 0,
         specials: vec![Special { id: Rawcode(*b"ZTx2"), variation: 0, x: 12, y: 40 }],
@@ -125,4 +125,25 @@ fn bad_files() {
     assert!(parse_units(&skins, Layout::Classic).is_err());
     assert_eq!(parse_units_any(&skins).unwrap().layout, Layout::Skins);
     assert_eq!(parse_doodads_any(&doodads(Layout::Skins).to_bytes().unwrap()).unwrap().layout, Layout::Skins);
+}
+
+#[test]
+fn version_13_its_groups_turns_and_lights_back_the_same_and_through_text() {
+    let light = Light { index: 2, shadows: 1, color: [255, 128, 64, 255], intensity: 1.5, shadow_start: 100.0, shadow_end: 900.0, quadratic: 0.5, linear: 0.25, damping: 0.1 };
+    let reforged = Reforged { group: 7, unknown: 3, roll: 0.5, pitch: -0.25, lights: vec![light] };
+    let mut d = doodads(Layout::Skins);
+    d.version = 13;
+    d.doodads[0].reforged = reforged.clone();
+    let bytes = d.to_bytes().unwrap();
+    assert_eq!(parse_doodads(&bytes, Layout::Skins).unwrap(), d);
+    assert_eq!(text::from_text("war3map.doo", &text::doodads_to_text(&d), Layout::Skins).unwrap(), bytes);
+    let mut u = units(Layout::Skins);
+    u.version = 13;
+    u.units[0].reforged = Reforged { unknown: 0, ..reforged };
+    let bytes = u.to_bytes().unwrap();
+    assert_eq!(parse_units(&bytes, Layout::Skins).unwrap(), u);
+    assert_eq!(text::from_text("war3mapUnits.doo", &text::units_to_text(&u), Layout::Skins).unwrap(), bytes);
+    // An older file has none of them.
+    let errors = text::errors("war3map.doo", &text::doodads_to_text(&d).replace("version=13", "version=8"), Layout::Skins);
+    assert!(errors.iter().any(|e| e.message.contains("version 13")), "{errors:?}");
 }

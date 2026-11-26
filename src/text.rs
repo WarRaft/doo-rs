@@ -69,7 +69,7 @@ use bni_rs::Document;
 use bni_rs::ast::{Field, Item, Section};
 use parser_rs::{ParseError, Span};
 
-use crate::{Doodad, Doodads, FileKind, ItemSet, Layout, Placement, Random, Rawcode, Special, Unit, Units};
+use crate::{Doodad, Doodads, FileKind, ItemSet, Layout, Light, Placement, Random, Rawcode, Reforged, Special, Unit, Units};
 
 /// The header sections.
 pub const DOODADS: &str = "doodads";
@@ -100,6 +100,34 @@ fn placement(out: &mut String, p: &Placement, layout: Layout) {
     }
 }
 
+/// Version 13's: `group` (after the placement), then (after `number`)
+/// `roll`, `pitch`, a `light=` line per light.
+fn reforged_head(out: &mut String, r: &Reforged) {
+    *out += &format!("group={}\n", r.group);
+}
+
+fn reforged_tail(out: &mut String, r: &Reforged) {
+    *out += &format!("roll={}\npitch={}\n", real(r.roll), real(r.pitch));
+    for l in &r.lights {
+        let c = l.color;
+        *out += &format!(
+            "light={},{},{},{},{},{},{},{},{},{},{},{}\n",
+            l.index,
+            l.shadows,
+            c[0],
+            c[1],
+            c[2],
+            c[3],
+            real(l.intensity),
+            real(l.shadow_start),
+            real(l.shadow_end),
+            real(l.quadratic),
+            real(l.linear),
+            real(l.damping)
+        );
+    }
+}
+
 fn sets(out: &mut String, sets: &[ItemSet]) {
     for set in sets {
         let pairs: Vec<String> = set.iter().map(|&(id, chance)| format!("{chance},{}", code(id))).collect();
@@ -113,15 +141,25 @@ pub fn doodads_to_text(f: &Doodads) -> String {
         "[{DOODADS}]\nversion={}\nsubversion={}\nspecial_version={}\n",
         f.version, f.subversion, f.special_version
     );
+    let v13 = f.version >= 13;
     for d in &f.doodads {
         out += "\n[doodad]\n";
         placement(&mut out, &d.placement, f.layout);
+        if v13 {
+            reforged_head(&mut out, &d.reforged);
+        }
         out += &format!("flags={}\nlife={}\n", d.flags, d.life);
         if f.version >= 8 {
             out += &format!("item_table={}\n", d.item_table);
             sets(&mut out, &d.item_sets);
         }
+        if v13 {
+            out += &format!("unknown13={}\n", d.reforged.unknown);
+        }
         out += &format!("number={}\n", d.number);
+        if v13 {
+            reforged_tail(&mut out, &d.reforged);
+        }
     }
     for s in &f.specials {
         out += &format!("\n[special]\nid={}\nvariation={}\nx={}\ny={}\n", code(s.id), s.variation, s.x, s.y);
@@ -133,9 +171,13 @@ pub fn doodads_to_text(f: &Doodads) -> String {
 pub fn units_to_text(f: &Units) -> String {
     let tft = f.subversion >= 11;
     let mut out = format!("[{UNITS}]\nversion={}\nsubversion={}\n", f.version, f.subversion);
+    let v13 = f.version >= 13;
     for u in &f.units {
         out += "\n[unit]\n";
         placement(&mut out, &u.placement, f.layout);
+        if v13 {
+            reforged_head(&mut out, &u.reforged);
+        }
         out += &format!("flags={}\nplayer={}\nunknown={},{}\n", u.flags, u.player, u.unknown[0], u.unknown[1]);
         out += &format!("hp={}\nmana={}\n", u.hp, u.mana);
         if tft {
@@ -164,6 +206,9 @@ pub fn units_to_text(f: &Units) -> String {
             Random::None(n) => out += &format!("random=none,{}\n", *n as i32),
         }
         out += &format!("color={}\nwaygate={}\nnumber={}\n", u.color, u.waygate, u.number);
+        if v13 {
+            reforged_tail(&mut out, &u.reforged);
+        }
     }
     out
 }
@@ -312,8 +357,8 @@ fn header(section: &Section, keys: &'static [&'static str], e: &mut Errors) -> (
     let mut f = Fields::new(section, keys, e);
     let (mut version, mut subversion, mut special) = (8, 11, 0);
     f.get("version", &mut version, e, |v| match int::<u32>(v)? {
-        n @ 7..=8 => Ok(n),
-        n => Err(format!("{n}: 7 (Reign of Chaos) or 8 (The Frozen Throne)")),
+        n @ (7 | 8 | 13) => Ok(n),
+        n => Err(format!("{n}: 7 (Reign of Chaos), 8 (The Frozen Throne) or 13 (Reforged 2.0)")),
     });
     f.get("subversion", &mut subversion, e, int);
     if keys.contains(&"special_version") {
@@ -342,6 +387,51 @@ fn read_placement(f: &mut Fields, layout: Layout, e: &mut Errors) -> Placement {
         f.absent("skin", "only in maps for 1.32 and later (war3map.w3i version 31 and up)", e);
     }
     p
+}
+
+/// Version 13's fields into `r` (`doodad`: its `unknown13` too); in an
+/// older file, errors where they are.
+fn read_reforged(f: &mut Fields, version: u32, doodad: bool, r: &mut Reforged, e: &mut Errors) {
+    let why = "in version 13 (Reforged 2.0) and later";
+    if version < 13 {
+        for key in ["group", "roll", "pitch", "light", "unknown13"] {
+            f.absent(key, why, e);
+        }
+        return;
+    }
+    f.get("group", &mut r.group, e, int);
+    if doodad {
+        f.get("unknown13", &mut r.unknown, e, int);
+    } else {
+        f.absent("unknown13", "a doodad's", e);
+    }
+    f.get("roll", &mut r.roll, e, float);
+    f.get("pitch", &mut r.pitch, e, float);
+    for item in f.all("light") {
+        let t = texts(&item.fields);
+        let light = (|| -> Result<Light, String> {
+            let [index, shadows, c0, c1, c2, c3, intensity, start, end, quadratic, linear, damping] = t.as_slice() else {
+                return Err("index, shadows, the colour's four bytes, intensity, shadows' start and end, quadratic, linear, damping".into());
+            };
+            let n = |s: &String| s.parse::<u32>().map_err(|_| "whole numbers".to_string());
+            let b = |s: &String| s.parse::<u8>().map_err(|_| "colour bytes 0 to 255".to_string());
+            Ok(Light {
+                index: n(index)?,
+                shadows: n(shadows)?,
+                color: [b(c0)?, b(c1)?, b(c2)?, b(c3)?],
+                intensity: float_text(intensity)?,
+                shadow_start: float_text(start)?,
+                shadow_end: float_text(end)?,
+                quadratic: float_text(quadratic)?,
+                linear: float_text(linear)?,
+                damping: float_text(damping)?,
+            })
+        })();
+        match light {
+            Ok(l) => r.lights.push(l),
+            Err(m) => e.at(item_span(item), format!("`light`: {m}")),
+        }
+    }
 }
 
 /// `set=chance,id,...`, every one.
@@ -382,14 +472,17 @@ pub fn doodads_from_text(text: &str, layout: Layout) -> Parsed<Doodads> {
     };
     (file.version, file.subversion, file.special_version) =
         header(head, &["version", "subversion", "special_version"], &mut e);
-    const DOODAD: [&str; 13] =
-        ["id", "variation", "x", "y", "z", "angle", "scale", "skin", "flags", "life", "item_table", "set", "number"];
+    const DOODAD: [&str; 18] = [
+        "id", "variation", "x", "y", "z", "angle", "scale", "skin", "group", "flags", "life", "item_table", "set", "unknown13", "number",
+        "roll", "pitch", "light",
+    ];
     for section in rest {
         match section.name.text.as_str() {
             "doodad" => {
                 let mut f = Fields::new(section, &DOODAD, &mut e);
                 let placement = read_placement(&mut f, layout, &mut e);
-                let mut d = Doodad { placement, flags: 2, life: 100, item_table: -1, item_sets: Vec::new(), number: 0 };
+                let mut d = Doodad { placement, flags: 2, life: 100, item_table: -1, item_sets: Vec::new(), number: 0, reforged: Reforged::default() };
+                read_reforged(&mut f, file.version, true, &mut d.reforged, &mut e);
                 f.get("flags", &mut d.flags, &mut e, int);
                 f.get("life", &mut d.life, &mut e, int);
                 if file.version >= 8 {
@@ -430,10 +523,10 @@ pub fn units_from_text(text: &str, layout: Layout) -> Parsed<Units> {
     };
     (file.version, file.subversion, _) = header(head, &["version", "subversion"], &mut e);
     let tft = file.subversion >= 11;
-    const UNIT: [&str; 26] = [
-        "id", "variation", "x", "y", "z", "angle", "scale", "skin", "flags", "player", "unknown", "hp", "mana",
+    const UNIT: [&str; 31] = [
+        "id", "variation", "x", "y", "z", "angle", "scale", "skin", "group", "flags", "player", "unknown", "hp", "mana",
         "item_table", "set", "gold", "target_acquisition", "level", "stats", "item", "ability", "random", "choice",
-        "color", "waygate", "number",
+        "color", "waygate", "number", "roll", "pitch", "light", "unknown13",
     ];
     for section in rest {
         if section.name.text != "unit" {
@@ -443,6 +536,7 @@ pub fn units_from_text(text: &str, layout: Layout) -> Parsed<Units> {
         let mut f = Fields::new(section, &UNIT, &mut e);
         let mut u = Unit::new(Rawcode::NONE, 0.0, 0.0, 0);
         u.placement = read_placement(&mut f, layout, &mut e);
+        read_reforged(&mut f, file.version, false, &mut u.reforged, &mut e);
         f.get("flags", &mut u.flags, &mut e, int);
         f.get("player", &mut u.player, &mut e, int);
         f.get("unknown", &mut u.unknown, &mut e, |v| {

@@ -133,6 +133,68 @@ pub const DOODAD_FLAGS: [(u8, &str); 3] = [
     (2, "normal"),
 ];
 
+/// A light a thing carries (version 13, Reforged 2.0): which, whether
+/// it casts shadows, its colour (as stored), intensity, the shadows'
+/// start and end, its falloff (quadratic, linear) and damping.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Light {
+    pub index: u32,
+    pub shadows: u32,
+    pub color: [u8; 4],
+    pub intensity: f32,
+    pub shadow_start: f32,
+    pub shadow_end: f32,
+    pub quadratic: f32,
+    pub linear: f32,
+    pub damping: f32,
+}
+
+/// What version 13 (Reforged 2.0) adds to a thing placed: its group, a
+/// number no one names (a doodad's alone, after its item drops), its
+/// roll and pitch, its lights. Empty before 13.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Reforged {
+    pub group: u32,
+    pub unknown: u32,
+    pub roll: f32,
+    pub pitch: f32,
+    pub lights: Vec<Light>,
+}
+
+fn write_reforged_tail(w: &mut Writer, r: &Reforged) -> BinResult<()> {
+    w.f32(r.roll);
+    w.f32(r.pitch);
+    w.count(r.lights.len())?;
+    for l in &r.lights {
+        w.u32(l.index);
+        w.u32(l.shadows);
+        w.bytes(&l.color);
+        for f in [l.intensity, l.shadow_start, l.shadow_end, l.quadratic, l.linear, l.damping] {
+            w.f32(f);
+        }
+    }
+    Ok(())
+}
+
+fn read_reforged_tail(r: &mut Reader, out: &mut Reforged) -> BinResult<()> {
+    out.roll = r.f32()?;
+    out.pitch = r.f32()?;
+    out.lights = r.list(36, |r| {
+        Ok(Light {
+            index: r.u32()?,
+            shadows: r.u32()?,
+            color: r.array()?,
+            intensity: r.f32()?,
+            shadow_start: r.f32()?,
+            shadow_end: r.f32()?,
+            quadratic: r.f32()?,
+            linear: r.f32()?,
+            damping: r.f32()?,
+        })
+    })?;
+    Ok(())
+}
+
 /// One doodad or destructable.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Doodad {
@@ -149,6 +211,8 @@ pub struct Doodad {
     pub item_sets: Vec<ItemSet>,
     /// World Editor's number for it, as the script names it.
     pub number: i32,
+    /// Version 13's.
+    pub reforged: Reforged,
 }
 
 /// A doodad the terrain places (cliff and ramp pieces).
@@ -164,7 +228,8 @@ pub struct Special {
 /// A whole `war3map.doo`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Doodads {
-    /// 7 Reign of Chaos, 8 The Frozen Throne (with item drops).
+    /// 7 Reign of Chaos, 8 The Frozen Throne (with item drops), 13
+    /// Reforged 2.0 ([`Reforged`]).
     pub version: u32,
     /// 9 (or 7) Reign of Chaos, 11 The Frozen Throne.
     pub subversion: u32,
@@ -233,6 +298,8 @@ pub struct Unit {
     pub waygate: i32,
     /// World Editor's number for it, as the script names it.
     pub number: i32,
+    /// Version 13's (its `unknown` unused).
+    pub reforged: Reforged,
 }
 
 impl Unit {
@@ -258,6 +325,7 @@ impl Unit {
             color: -1,
             waygate: -1,
             number: 0,
+            reforged: Reforged::default(),
         }
     }
 }
@@ -265,7 +333,7 @@ impl Unit {
 /// A whole `war3mapUnits.doo`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Units {
-    /// 7 Reign of Chaos, 8 The Frozen Throne.
+    /// 7 Reign of Chaos, 8 The Frozen Throne, 13 Reforged 2.0.
     pub version: u32,
     /// 9 Reign of Chaos, 11 The Frozen Throne (item tables, hero stats).
     pub subversion: u32,
@@ -309,13 +377,17 @@ fn read_sets(r: &mut Reader) -> BinResult<Vec<ItemSet>> {
     r.list(4, |r| r.list(8, |r| Ok((r.rawcode()?, r.u32()?))))
 }
 
+/// The versions read and written: Reign of Chaos, The Frozen Throne,
+/// Reforged 2.0.
+pub const VERSIONS: [u32; 3] = [7, 8, 13];
+
 fn header(r: &mut Reader) -> BinResult<(u32, u32)> {
     if r.array::<4>()? != MAGIC {
         return Err(BinError::new(0, "not a placement file: it doesn't start with W3do"));
     }
     let version = r.u32()?;
-    if !(7..=8).contains(&version) {
-        return Err(BinError::new(4, format!("unknown doo version {version} (7 and 8 are known)")));
+    if !VERSIONS.contains(&version) {
+        return Err(BinError::new(4, format!("unknown doo version {version} (7, 8 and 13 are known)")));
     }
     Ok((version, r.u32()?))
 }
@@ -328,15 +400,25 @@ impl Doodads {
         w.u32(self.version);
         w.u32(self.subversion);
         w.count(self.doodads.len())?;
+        let v13 = self.version >= 13;
         for d in &self.doodads {
             write_placement(&mut w, &d.placement, self.layout);
+            if v13 {
+                w.u32(d.reforged.group);
+            }
             w.u8(d.flags);
             w.u8(d.life);
             if self.version >= 8 {
                 w.i32(d.item_table);
                 write_sets(&mut w, &d.item_sets)?;
             }
+            if v13 {
+                w.u32(d.reforged.unknown);
+            }
             w.i32(d.number);
+            if v13 {
+                write_reforged_tail(&mut w, &d.reforged)?;
+            }
         }
         w.u32(self.special_version);
         w.count(self.specials.len())?;
@@ -359,8 +441,12 @@ impl Units {
         w.u32(self.subversion);
         w.count(self.units.len())?;
         let tft = self.subversion >= 11;
+        let v13 = self.version >= 13;
         for u in &self.units {
             write_placement(&mut w, &u.placement, self.layout);
+            if v13 {
+                w.u32(u.reforged.group);
+            }
             w.u8(u.flags);
             w.u32(u.player);
             w.bytes(&u.unknown);
@@ -413,6 +499,9 @@ impl Units {
             w.i32(u.color);
             w.i32(u.waygate);
             w.i32(u.number);
+            if v13 {
+                write_reforged_tail(&mut w, &u.reforged)?;
+            }
         }
         Ok(w.into_bytes())
     }
@@ -427,12 +516,24 @@ fn placement_size(layout: Layout) -> usize {
 pub fn parse_doodads(bytes: &[u8], layout: Layout) -> BinResult<Doodads> {
     let mut r = Reader::new(bytes);
     let (version, subversion) = header(&mut r)?;
+    let v13 = version >= 13;
     let doodads = r.list(placement_size(layout) + 6, |r| {
         let placement = read_placement(r, layout)?;
+        let mut reforged = Reforged::default();
+        if v13 {
+            reforged.group = r.u32()?;
+        }
         let flags = r.u8()?;
         let life = r.u8()?;
         let (item_table, item_sets) = if version >= 8 { (r.i32()?, read_sets(r)?) } else { (-1, Vec::new()) };
-        Ok(Doodad { placement, flags, life, item_table, item_sets, number: r.i32()? })
+        if v13 {
+            reforged.unknown = r.u32()?;
+        }
+        let number = r.i32()?;
+        if v13 {
+            read_reforged_tail(r, &mut reforged)?;
+        }
+        Ok(Doodad { placement, flags, life, item_table, item_sets, number, reforged })
     })?;
     let special_version = r.u32()?;
     let specials = r.list(16, |r| {
@@ -447,8 +548,13 @@ pub fn parse_units(bytes: &[u8], layout: Layout) -> BinResult<Units> {
     let mut r = Reader::new(bytes);
     let (version, subversion) = header(&mut r)?;
     let tft = subversion >= 11;
+    let v13 = version >= 13;
     let units = r.list(placement_size(layout) + 40, |r| {
         let placement = read_placement(r, layout)?;
+        let mut reforged = Reforged::default();
+        if v13 {
+            reforged.group = r.u32()?;
+        }
         let flags = r.u8()?;
         let player = r.u32()?;
         let unknown = r.array()?;
@@ -473,6 +579,10 @@ pub fn parse_units(bytes: &[u8], layout: Layout) -> BinResult<Units> {
             2 => Random::Table(r.list(8, |r| Ok((r.rawcode()?, r.u32()?)))?),
             n => Random::None(n),
         };
+        let (color, waygate, number) = (r.i32()?, r.i32()?, r.i32()?);
+        if v13 {
+            read_reforged_tail(r, &mut reforged)?;
+        }
         Ok(Unit {
             placement,
             flags,
@@ -489,9 +599,10 @@ pub fn parse_units(bytes: &[u8], layout: Layout) -> BinResult<Units> {
             items,
             abilities,
             random,
-            color: r.i32()?,
-            waygate: r.i32()?,
-            number: r.i32()?,
+            color,
+            waygate,
+            number,
+            reforged,
         })
     })?;
     r.finish()?;

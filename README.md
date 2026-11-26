@@ -18,7 +18,7 @@ Little-endian. Both files start with:
 | type | field |
 |---|---|
 | char[4] | `W3do` |
-| u32 | version: 7 Reign of Chaos, 8 The Frozen Throne |
+| u32 | version: 7 Reign of Chaos, 8 The Frozen Throne, 13 Reforged 2.0 |
 | u32 | subversion: 9 (or 7) Reign of Chaos, 11 The Frozen Throne |
 | u32 | the number of things placed |
 
@@ -32,6 +32,7 @@ and place each thing the same way (`Placement`):
 | f32 | angle, radians |
 | f32 × 3 | scale x, y, z |
 | char[4] | (1.32) skin |
+| u32 | (version 13) its group |
 
 **Item drops** (`ItemSet`): a u32 count of sets, each a u32 count of
 items, each an id and a chance (u32, percent).
@@ -46,7 +47,9 @@ After the placement:
 | u8 | life: percent; out of 255 from 1.32 |
 | i32 | (version 8) the random item table it drops from, -1 none |
 | sets | (version 8) its item drops |
+| u32 | (version 13) a number no one names |
 | i32 | World Editor's number for it |
+| f32 × 2, u32 + lights | (version 13) roll, pitch; its lights, each: index, casts shadows (u32), colour (u8 × 4), intensity, shadows' start and end, quadratic and linear falloff, damping (f32) |
 
 Then the doodads the terrain places (cliffs, ramps): u32 version (0),
 u32 count, each an id, u32 variation, u32 x and y on the terrain's grid.
@@ -73,6 +76,7 @@ After the placement:
 | i32 | custom color: -1 none, 0 red ... |
 | i32 | a waygate's destination: a region's number (`war3map.w3r`), -1 none |
 | i32 | World Editor's number for it |
+| f32 × 2, u32 + lights | (version 13) roll, pitch, lights, as a doodad's |
 
 **Random.** A random unit (`uDNR`, `bDNR`, `iDNR`) is always 1 or 2 in
 the corpus. A unit that isn't random has 0 and its 4 bytes, or anything
@@ -127,7 +131,9 @@ number=7
 `set=chance,id,...` is one set of drops; `random=any,level,class`,
 `random=group,group,position`, `random=table` with a `choice=chance,id`
 line per choice, or `random=none,value`. `skin` only in the 1.32 layout,
-`item_table` and `stats` only where the versions have them. A field left
+`item_table` and `stats` only where the versions have them; version 13's
+`group`, `roll`, `pitch`, a `light=index,shadows,r,g,b,a,intensity,start,end,quadratic,linear,damping`
+line per light, and a doodad's `unknown13`, only in version 13. A field left
 out takes World Editor's default (`Unit::new`). The biggest file at hand
 (150 000 lines of text) reads back in 0.2 s.
 
