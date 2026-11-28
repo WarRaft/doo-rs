@@ -147,3 +147,26 @@ fn version_13_its_groups_turns_and_lights_back_the_same_and_through_text() {
     let errors = text::errors("war3map.doo", &text::doodads_to_text(&d).replace("version=13", "version=8"), Layout::Skins);
     assert!(errors.iter().any(|e| e.message.contains("version 13")), "{errors:?}");
 }
+
+#[test]
+fn random_types_by_their_rawcodes() {
+    let parse = |s: &str| RandomType::parse(Rawcode::parse(s).unwrap());
+    let any = |kind, class, level| Some(RandomType { kind, class, level, listed: false });
+    // The level is `0` + the level: `:` 10, `?` 15.
+    assert_eq!(parse("YYU:"), any(RandomKind::Unit, 0, Some(10)));
+    assert_eq!(parse("YYU0"), any(RandomKind::Unit, 0, Some(0)));
+    assert_eq!(parse("YYU?"), any(RandomKind::Unit, 0, Some(15)));
+    assert_eq!(parse("YYB/"), any(RandomKind::Building, 0, None));
+    assert_eq!(parse("YkI:"), any(RandomKind::Item, 3, Some(10)));
+    assert_eq!(parse("YoI/"), any(RandomKind::Item, 7, None));
+    assert_eq!(parse("uDNR"), Some(RandomType { kind: RandomKind::Unit, class: 0, level: None, listed: true }));
+    assert_eq!(parse("iDNR"), Some(RandomType { kind: RandomKind::Item, class: 0, level: None, listed: true }));
+    assert_eq!(parse("bDNR"), Some(RandomType { kind: RandomKind::Building, class: 0, level: None, listed: true }));
+    // Not random: another first letter, a class on a unit, no such kind or class.
+    for id in ["hfoo", "YkU0", "YYX/", "YpI/", "YYU."] {
+        assert_eq!(parse(id), None, "{id}");
+    }
+    for id in ["YYU:", "YYB/", "YkI:", "YiI0", "YYI/", "uDNR", "bDNR", "iDNR"] {
+        assert_eq!(parse(id).unwrap().id().to_string(), id);
+    }
+}

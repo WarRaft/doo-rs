@@ -84,6 +84,19 @@ else and nothing after it: Reign of Chaos maps have -1 (3 748 units),
 The Frozen Throne ones -1 too (324) and other values (10). The game
 reads past it the same way; `Random::None` keeps the value.
 
+**Random types** (`RandomType`). A unit's type can stand for a random
+object: `uDNR`, `bDNR`, `iDNR` (a unit, a building, an item from a
+random group or a table of its own), or four characters by level and
+class: `Y`; the type (`Y` any; an item's class `i` permanent, `j`
+charged, `k` power-up, `l` artifact, `m` purchasable, `n` campaign, `o`
+miscellaneous, as `Random::Any`'s class 1 to 7); `U` a unit, `B` a
+building, `I` an item; the level, `/` any, else `0` + the level (`0`
+level 0, `:` 10, `?` 15). `YYU:` a random unit of level 10, `YYB/` a
+random building (one has no level or type), `YkI:` a random power-up of
+level 10. The level is ASCII 48 + the level (w3x-spec's `unitsDoo.md`);
+XGM's table that has `0` level 1 and `:` level 10 can't be both. None
+of the corpus's maps has one.
+
 **Layout.** Since 1.32 (`war3map.w3i` version 31 and up) every thing
 placed has a skin, and a doodad's life is out of 255: `Layout::from_w3i`.
 Without the w3i, `parse_*_any` tries the older layout, then 1.32's. The

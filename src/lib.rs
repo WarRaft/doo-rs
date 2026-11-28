@@ -258,6 +258,86 @@ pub enum Random {
     None(u32),
 }
 
+/// What a random object's type stands for ([`RandomType`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RandomKind {
+    Unit,
+    Building,
+    Item,
+}
+
+/// A placed unit's type that is a random object's. Four characters:
+/// `Y`; the type (`Y` any; an item's class `i` permanent, `j` charged,
+/// `k` power-up, `l` artifact, `m` purchasable, `n` campaign, `o`
+/// miscellaneous); what it is (`U` a unit, `B` a building, `I` an item);
+/// the level, `/` any, else `0` + the level (`0` level 0, `:` level 10,
+/// `?` level 15). `YYU:` a random unit of level 10, `YYB/` a random
+/// building (one has no level or type), `YkI:` a random power-up of
+/// level 10. Or `uDNR` / `bDNR` / `iDNR`: a unit, a building or an item
+/// from the map's random group or a table of its own ([`Random::Group`],
+/// [`Random::Table`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RandomType {
+    pub kind: RandomKind,
+    /// An item's class as [`Random::Any`] numbers them: 0 any, 1
+    /// permanent ... 7 miscellaneous. 0 for a unit or a building.
+    pub class: u8,
+    /// `None` for any.
+    pub level: Option<u8>,
+    /// `uDNR` / `bDNR` / `iDNR`: from a group or a table, not by level and
+    /// class.
+    pub listed: bool,
+}
+
+impl RandomType {
+    /// The random object `id` stands for, `None` when it isn't one.
+    pub fn parse(id: Rawcode) -> Option<RandomType> {
+        let listed = |kind| Some(RandomType { kind, class: 0, level: None, listed: true });
+        match &id.0 {
+            b"uDNR" => return listed(RandomKind::Unit),
+            b"bDNR" => return listed(RandomKind::Building),
+            b"iDNR" => return listed(RandomKind::Item),
+            _ => {}
+        }
+        let [y, class, kind, level] = id.0;
+        if y != b'Y' {
+            return None;
+        }
+        let kind = match kind {
+            b'U' => RandomKind::Unit,
+            b'B' => RandomKind::Building,
+            b'I' => RandomKind::Item,
+            _ => return None,
+        };
+        let class = match (kind, class) {
+            (_, b'Y') => 0,
+            (RandomKind::Item, b'i'..=b'o') => class - b'i' + 1,
+            _ => return None,
+        };
+        let level = match level {
+            b'/' => None,
+            b'0'..=b'~' => Some(level - b'0'),
+            _ => return None,
+        };
+        Some(RandomType { kind, class, level, listed: false })
+    }
+
+    /// Its four characters again.
+    pub fn id(self) -> Rawcode {
+        let kind = match self.kind {
+            RandomKind::Unit => b'U',
+            RandomKind::Building => b'B',
+            RandomKind::Item => b'I',
+        };
+        if self.listed {
+            return Rawcode([kind.to_ascii_lowercase(), b'D', b'N', b'R']);
+        }
+        let class = if self.class == 0 { b'Y' } else { b'i' + self.class - 1 };
+        let level = self.level.map_or(b'/', |l| b'0' + l);
+        Rawcode([b'Y', class, kind, level])
+    }
+}
+
 /// One unit, building, item or start location.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Unit {
