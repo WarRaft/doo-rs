@@ -463,7 +463,7 @@ fn pairs(fields: &[Field]) -> Result<Vec<(Rawcode, u32)>, String> {
 
 /// Reads a `war3map.doo`'s text form, in `layout`.
 pub fn doodads_from_text(text: &str, layout: Layout) -> Parsed<Doodads> {
-    let doc = bni_rs::parse(text);
+    let doc = bni_rs::parse_text(text);
     let mut e = Errors(doc.errors.clone());
     let mut file = Doodads { version: 8, subversion: 11, layout, doodads: Vec::new(), special_version: 0, specials: Vec::new() };
     let Some((head, rest)) = doc.sections.split_first().filter(|(h, _)| h.name.text == DOODADS) else {
@@ -514,7 +514,7 @@ pub fn doodads_from_text(text: &str, layout: Layout) -> Parsed<Doodads> {
 
 /// Reads a `war3mapUnits.doo`'s text form, in `layout`.
 pub fn units_from_text(text: &str, layout: Layout) -> Parsed<Units> {
-    let doc = bni_rs::parse(text);
+    let doc = bni_rs::parse_text(text);
     let mut e = Errors(doc.errors.clone());
     let mut file = Units { version: 8, subversion: 11, layout, units: Vec::new() };
     let Some((head, rest)) = doc.sections.split_first().filter(|(h, _)| h.name.text == UNITS) else {
