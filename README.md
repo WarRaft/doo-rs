@@ -113,6 +113,7 @@ number=7
 `set=chance,id,...` one drop set; `random=any,level,class`,
 `random=group,group,position`, `random=table` with `choice=chance,id`
 lines, or `random=none,value`. `skin` only in the 1.32 layout;
-`item_table` and `stats` where versions have them; v13's `group`, `roll`,
+`item_table` and `stats` where versions have them; `uprooted=1` for an
+Ancient that starts uprooted (the owner's high half in the file); v13's `group`, `roll`,
 `pitch`, `light=index,shadows,r,g,b,a,intensity,start,end,quadratic,linear,damping`
 and a doodad's `unknown13` only in v13.

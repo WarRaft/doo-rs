@@ -53,6 +53,8 @@
 //! number=12
 //! ```
 //!
+//! - `uprooted=1` after `player`: an Ancient that starts uprooted; not
+//!   written when it doesn't.
 //! - `skin` only in the layout that has it (1.32: [`Layout::Skins`]);
 //!   `item_table` and `set` only where the versions have them.
 //! - `set=chance,id,...`: one set of items dropped, one of them by its
@@ -178,7 +180,11 @@ pub fn units_to_text(f: &Units) -> String {
         if v13 {
             reforged_head(&mut out, &u.reforged);
         }
-        out += &format!("flags={}\nplayer={}\nunknown={},{}\n", u.flags, u.player, u.unknown[0], u.unknown[1]);
+        out += &format!("flags={}\nplayer={}\n", u.flags, u.player);
+        if u.uprooted != 0 {
+            out += &format!("uprooted={}\n", u.uprooted);
+        }
+        out += &format!("unknown={},{}\n", u.unknown[0], u.unknown[1]);
         out += &format!("hp={}\nmana={}\n", u.hp, u.mana);
         if tft {
             out += &format!("item_table={}\n", u.item_table);
@@ -523,8 +529,8 @@ pub fn units_from_text(text: &str, layout: Layout) -> Parsed<Units> {
     };
     (file.version, file.subversion, _) = header(head, &["version", "subversion"], &mut e);
     let tft = file.subversion >= 11;
-    const UNIT: [&str; 31] = [
-        "id", "variation", "x", "y", "z", "angle", "scale", "skin", "group", "flags", "player", "unknown", "hp", "mana",
+    const UNIT: [&str; 32] = [
+        "id", "variation", "x", "y", "z", "angle", "scale", "skin", "group", "flags", "player", "uprooted", "unknown", "hp", "mana",
         "item_table", "set", "gold", "target_acquisition", "level", "stats", "item", "ability", "random", "choice",
         "color", "waygate", "number", "roll", "pitch", "light", "unknown13",
     ];
@@ -539,6 +545,7 @@ pub fn units_from_text(text: &str, layout: Layout) -> Parsed<Units> {
         read_reforged(&mut f, file.version, false, &mut u.reforged, &mut e);
         f.get("flags", &mut u.flags, &mut e, int);
         f.get("player", &mut u.player, &mut e, int);
+        f.get("uprooted", &mut u.uprooted, &mut e, int);
         f.get("unknown", &mut u.unknown, &mut e, |v| {
             let t = texts(v);
             let [a, b] = t.as_slice() else { return Err("two bytes".into()) };

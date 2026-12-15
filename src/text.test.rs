@@ -53,3 +53,17 @@ fn errors_in_the_text() {
     assert_eq!(e.iter().map(|x| x.0).collect::<Vec<_>>(), [4, 5, 6, 7], "{e:?}");
     assert!(lines("[units]\n", "war3map.doo")[0].1.contains("starts with [doodads]"));
 }
+
+#[test]
+fn an_uprooted_ancients_owner() {
+    // The owner's high half: 1 for an Ancient that starts uprooted.
+    let mut u = units(Layout::Classic);
+    (u.units[0].player, u.units[0].uprooted) = (1, 1);
+    let bytes = u.to_bytes().unwrap();
+    assert!(bytes.windows(4).any(|w| w == 0x10001u32.to_le_bytes()));
+    let back = crate::parse_units(&bytes, Layout::Classic).unwrap();
+    assert_eq!((back.units[0].player, back.units[0].uprooted), (1, 1));
+    let text = units_to_text(&u);
+    assert!(text.contains("player=1\nuprooted=1\nunknown=0,0\n"), "{text}");
+    assert_eq!(from_text("war3mapUnits.doo", &text, Layout::Classic).unwrap(), bytes);
+}

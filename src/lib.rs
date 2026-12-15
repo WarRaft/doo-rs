@@ -346,6 +346,9 @@ pub struct Unit {
     pub flags: u8,
     /// The owner: 0 for Player 1.
     pub player: u32,
+    /// An Ancient that starts uprooted: 1 (the owner's high half in the
+    /// file; World Editor's script orders it "unroot"). Else 0.
+    pub uprooted: u16,
     /// Two bytes no one knows; maps have 0.
     pub unknown: [u8; 2],
     /// -1 is the type's default.
@@ -390,6 +393,7 @@ impl Unit {
             placement: Placement::new(id, x, y),
             flags: 2,
             player,
+            uprooted: 0,
             unknown: [0, 0],
             hp: -1,
             mana: -1,
@@ -528,7 +532,7 @@ impl Units {
                 w.u32(u.reforged.group);
             }
             w.u8(u.flags);
-            w.u32(u.player);
+            w.u32(u.player & 0xFFFF | u32::from(u.uprooted) << 16);
             w.bytes(&u.unknown);
             w.i32(u.hp);
             w.i32(u.mana);
@@ -636,7 +640,8 @@ pub fn parse_units(bytes: &[u8], layout: Layout) -> BinResult<Units> {
             reforged.group = r.u32()?;
         }
         let flags = r.u8()?;
-        let player = r.u32()?;
+        let owner = r.u32()?;
+        let (player, uprooted) = (owner & 0xFFFF, (owner >> 16) as u16);
         let unknown = r.array()?;
         let hp = r.i32()?;
         let mana = r.i32()?;
@@ -667,6 +672,7 @@ pub fn parse_units(bytes: &[u8], layout: Layout) -> BinResult<Units> {
             placement,
             flags,
             player,
+            uprooted,
             unknown,
             hp,
             mana,
