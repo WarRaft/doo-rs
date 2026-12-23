@@ -200,7 +200,10 @@ fn read_reforged_tail(r: &mut Reader, out: &mut Reforged) -> BinResult<()> {
 pub struct Doodad {
     pub placement: Placement,
     /// 0 invisible and non-solid, 1 visible and non-solid (a destructable
-    /// then can't be destroyed), 2 normal ([`DOODAD_FLAGS`]).
+    /// then can't be destroyed), 2 normal ([`DOODAD_FLAGS`]); and 4: the
+    /// height fixed, `placement.z` (without it the game 1.26 puts a
+    /// doodad or destructable on the ground, under water too, whatever
+    /// its z: tried in it).
     pub flags: u8,
     /// A percentage up to 1.31; out of 255 from 1.32.
     pub life: u8,
